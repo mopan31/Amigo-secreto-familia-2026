@@ -45,6 +45,9 @@ const LOCAL_KEY = "amigo_secreto_mamian_2026";
 const ITEM_HEIGHT = 64;
 const COLLECTION_NAME = "participantes";
 
+// Cambia a true solo si necesitas inicializar la colección desde cero en un proyecto vacío.
+const ALLOW_SEED_IF_EMPTY = false;
+
 const isFirebaseConfigured =
   firebaseConfig.apiKey &&
   firebaseConfig.apiKey !== "TU_API_KEY" &&
@@ -86,7 +89,7 @@ const el = {
 function slugify(name) {
   return name
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
@@ -177,7 +180,7 @@ async function initData() {
 
       const colRef = collection(db, COLLECTION_NAME);
       const snapshot = await getDocs(colRef);
-      if (snapshot.empty) {
+      if (snapshot.empty && ALLOW_SEED_IF_EMPTY) {
         await Promise.all(
           FAMILY_NAMES.map((nombre) =>
             setDoc(doc(db, COLLECTION_NAME, slugify(nombre)), {
@@ -190,21 +193,29 @@ async function initData() {
         );
       }
 
-      onSnapshot(colRef, (snap) => {
-        participants = snap.docs
-      .map((d) => ({ ...d.data(), id: d.id }))
-      .sort((a, b) =>
-        String(a?.nombre ?? "").localeCompare(String(b?.nombre ?? ""), "es", {
-          sensitivity: "base",
-        })
-      );
-        renderProgress();
-        renderNamesGrid();
-        if (selectedUser) {
-          const fresh = participants.find((p) => p.id === selectedUser.id);
-          if (fresh) selectedUser = fresh;
+      onSnapshot(
+        colRef,
+        (snap) => {
+          participants = snap.docs
+            .map((d) => ({ ...d.data(), id: d.id }))
+            .sort((a, b) =>
+              String(a?.nombre ?? "").localeCompare(String(b?.nombre ?? ""), "es", {
+                sensitivity: "base"
+              })
+            );
+          renderProgress();
+          renderNamesGrid();
+          if (selectedUser) {
+            const fresh = participants.find((p) => p.id === selectedUser.id);
+            if (fresh) selectedUser = fresh;
+          }
+        },
+        (err) => {
+          console.error("Error en listener de Firestore:", err);
+          el.connectionBadge.textContent = "Error de sincronización";
+          el.connectionBadge.classList.remove("live");
         }
-      });
+      );
       return;
     } catch (err) {
       console.error("Error conectando con Firebase, usando modo local:", err);
@@ -231,15 +242,16 @@ function renderProgress() {
 function renderNamesGrid() {
   el.namesGrid.innerHTML = "";
   participants.forEach((person) => {
+    const isPlayed = Boolean(person.yaJugo || person.asignadoA);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `name-card${person.yaJugo ? " played" : ""}`;
-    btn.innerHTML = Boolean(person.yaJugo);
+    btn.className = `name-card${isPlayed ? " played" : ""}`;
+    btn.disabled = isPlayed;
     btn.innerHTML = `
       <span class="label">${person.nombre}</span>
-      <span class="status">${person.yaJugo ? "Ya jugó" : "Disponible"}</span>
+      <span class="status">${isPlayed ? "Ya jugó" : "Disponible"}</span>
     `;
-    if (!person.yaJugo) {
+    if (!isPlayed) {
       btn.addEventListener("click", () => handleSelectPerson(person));
     }
     el.namesGrid.appendChild(btn);
@@ -254,6 +266,9 @@ function handleSelectPerson(person) {
 }
 
 function openGameView(person, showExistingResult) {
+  if (showExistingResult && (person.yaJugo || person.asignadoA)) {
+    return;
+  }
   selectedUser = person;
   isHidden = false;
   el.playerChip.textContent = person.nombre;
@@ -262,34 +277,12 @@ function openGameView(person, showExistingResult) {
   el.resultName.classList.remove("blurred");
   el.toggleRevealBtn.textContent = "Ocultar nombre";
 
-  if (showExistingResult && person.asignadoA) {
-    renderStaticReel(person.asignadoA);
-    el.resultName.textContent = person.asignadoA;
-    el.resultPanel.classList.remove("hidden");
-    el.spinBtn.disabled = true;
-    el.spinBtn.textContent = "Sorteo completado";
-    el.gameHint.textContent = "Este es el amigo secreto que te asignó el sistema.";
-  } else {
-    el.slotReel.style.transform = "translateY(0px)";
-    el.slotReel.innerHTML = `<div class="slot-item placeholder">¿Quién te tocará?</div>`;
-    el.resultPanel.classList.add("hidden");
-    el.spinBtn.disabled = false;
-    el.spinBtn.textContent = "Girar tragamonedas";
-    el.gameHint.textContent = "Toca el botón para descubrir tu amigo secreto en tiempo real.";
-  }
-}
-
-function renderStaticReel(targetName) {
-  const pool = participants.map((p) => p.nombre);
-  const idx = pool.indexOf(targetName);
-  const prev = pool[(idx - 1 + pool.length) % pool.length] || "";
-  const next = pool[(idx + 1) % pool.length] || "";
   el.slotReel.style.transform = "translateY(0px)";
-  el.slotReel.innerHTML = `
-    <div class="slot-item">${prev}</div>
-    <div class="slot-item">${targetName}</div>
-    <div class="slot-item">${next}</div>
-  `;
+  el.slotReel.innerHTML = `<div class="slot-item placeholder">¿Quién te tocará?</div>`;
+  el.resultPanel.classList.add("hidden");
+  el.spinBtn.disabled = false;
+  el.spinBtn.textContent = "Girar tragamonedas";
+  el.gameHint.textContent = "Toca el botón para descubrir tu amigo secreto en tiempo real.";
 }
 
 function pickCandidate(playerId, list) {
@@ -311,10 +304,11 @@ function pickCandidate(playerId, list) {
 
 async function assignSecretFriend(player) {
   if (db) {
+    const colRef = collection(db, COLLECTION_NAME);
+    const allDocsSnap = await getDocs(colRef);
+    const liveList = allDocsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
     return runTransaction(db, async (tx) => {
-      const colRef = collection(db, COLLECTION_NAME);
-      const allDocsSnap = await getDocs(colRef);
-      const liveList = allDocsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       const playerRef = doc(db, COLLECTION_NAME, player.id);
       const playerSnap = await tx.get(playerRef);
 
@@ -323,23 +317,40 @@ async function assignSecretFriend(player) {
       }
 
       const currentData = playerSnap.data();
-      if (currentData.yaJugo && currentData.asignadoA) {
-        return currentData.asignadoA;
+      if (currentData.yaJugo || currentData.asignadoA) {
+        throw new Error("Este participante ya realizó su sorteo.");
       }
 
-      const chosen = pickCandidate(player.id, liveList);
+      const availableCandidates = pickCandidate(player.id, liveList);
+      if (!availableCandidates) {
+        throw new Error("No quedan nombres disponibles para sortear.");
+      }
+
+      // Mezcla candidatos dentro de la transacción para reintentar si alguno ya fue tomado
+      const shuffled = liveList
+        .filter((p) => p.id !== player.id && !p.fueAsignado)
+        .sort(() => Math.random() - 0.5);
+
+      let chosen = null;
+      for (const candidate of shuffled) {
+        const candidateRef = doc(db, COLLECTION_NAME, candidate.id);
+        const candidateSnap = await tx.get(candidateRef);
+        if (candidateSnap.exists() && !candidateSnap.data().fueAsignado) {
+          chosen = { id: candidate.id, nombre: candidateSnap.data().nombre || candidate.nombre };
+          tx.update(candidateRef, { fueAsignado: true });
+          break;
+        }
+      }
+
       if (!chosen) {
         throw new Error("No quedan nombres disponibles para sortear.");
       }
 
-      const chosenRef = doc(db, COLLECTION_NAME, chosen.id);
       tx.update(playerRef, {
         yaJugo: true,
         asignadoA: chosen.nombre
       });
-      tx.update(chosenRef, {
-        fueAsignado: true
-      });
+
       return chosen.nombre;
     });
   }
@@ -347,7 +358,7 @@ async function assignSecretFriend(player) {
   const localList = loadLocalData();
   const me = localList.find((p) => p.id === player.id);
   if (!me) throw new Error("Participante no encontrado.");
-  if (me.yaJugo && me.asignadoA) return me.asignadoA;
+  if (me.yaJugo || me.asignadoA) throw new Error("Este participante ya jugó.");
 
   const chosen = pickCandidate(player.id, localList);
   if (!chosen) throw new Error("No quedan nombres disponibles para sortear.");
@@ -465,10 +476,8 @@ el.modalCancel.addEventListener("click", () => {
 });
 
 el.modalConfirm.addEventListener("click", () => {
-  const user = pendingUser;
   pendingUser = null;
   el.confirmModal.classList.add("hidden");
-  if (user) openGameView(user, true);
 });
 
 initData();
