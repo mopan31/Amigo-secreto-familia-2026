@@ -10,12 +10,13 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSy...",
-  authDomain: "TU_PROYECTO.firebaseapp.com",
-  projectId: "tu-proyecto",
-  storageBucket: "tu-proyecto.appspot.com",
-  messagingSenderId: "123456789",
-  appId: "1:123456789:web:abcdef"
+  apiKey: "AIzaSyC5W9NfC_OP0QIumoBNmCP8zuV3HTzSFXU",
+  authDomain: "amigo-secreto-2026-e4a90.firebaseapp.com",
+  projectId: "amigo-secreto-2026-e4a90",
+  storageBucket: "amigo-secreto-2026-e4a90.firebasestorage.app",
+  messagingSenderId: "722141425813",
+  appId: "1:722141425813:web:f4f3fe657dcdc81c6c2b9c",
+  measurementId: "G-F697EFP8VM"
 };
 
 const FAMILY_NAMES = [
