@@ -239,13 +239,15 @@ function renderNamesGrid() {
       <span class="label">${person.nombre}</span>
       <span class="status">${person.yaJugo ? "Ya jugó" : "Disponible"}</span>
     `;
-    btn.addEventListener("click", () => handleSelectPerson(person));
+    if (!person.yaJugo) {
+      btn.addEventListener("click", () => handleSelectPerson(person));
+    }
     el.namesGrid.appendChild(btn);
   });
 }
 
 function handleSelectPerson(person) {
-  if (person.yaJugo && person.asignadoA) {
+  if (person.yaJugo || person.asignadoA) {
     return;
   }
   openGameView(person, false);
