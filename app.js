@@ -234,6 +234,7 @@ function renderNamesGrid() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `name-card${person.yaJugo ? " played" : ""}`;
+    btn.innerHTML = Boolean(person.yaJugo);
     btn.innerHTML = `
       <span class="label">${person.nombre}</span>
       <span class="status">${person.yaJugo ? "Ya jugó" : "Disponible"}</span>
@@ -245,8 +246,6 @@ function renderNamesGrid() {
 
 function handleSelectPerson(person) {
   if (person.yaJugo && person.asignadoA) {
-    pendingUser = person;
-    el.confirmModal.classList.remove("hidden");
     return;
   }
   openGameView(person, false);
