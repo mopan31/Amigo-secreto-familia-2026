@@ -192,8 +192,12 @@ async function initData() {
 
       onSnapshot(colRef, (snap) => {
         participants = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+      .map((d) => ({ ...d.data(), id: d.id }))
+      .sort((a, b) =>
+        String(a?.nombre ?? "").localeCompare(String(b?.nombre ?? ""), "es", {
+          sensitivity: "base",
+        })
+      );
         renderProgress();
         renderNamesGrid();
         if (selectedUser) {
